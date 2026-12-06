@@ -13,7 +13,9 @@ stdlib only, two concerns on one port:
                         when nothing plays.
 """
 import http.server
+import math
 import re
+import struct
 import subprocess
 import urllib.parse
 
@@ -57,14 +59,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/tone"):
             # spike debugging: play a 3s 440 Hz test tone on the default sink
-            subprocess.Popen(["sh", "-c",
-                'XDG_RUNTIME_DIR=/tmp/runtime-1000 python3 -c "import wave, math, struct; '
-                'w = wave.open(\"/tmp/tone.wav\", \"w\"); w.setnchannels(2); '
-                'w.setsampwidth(2); w.setframerate(48000); '
-                'w.writeframes(b''.join(struct.pack(\"<hh\", int(12000 * math.sin(2 * math.pi * 440 * i / 48000)), '
-                'int(12000 * math.sin(2 * math.pi * 440 * i / 48000))) for i in range(48000 * 3))); w.close()" '
-                '&& paplay /tmp/tone.wav'])
-            self.send_response(202)
+            # (the WAV is written in-process — no shell quoting games)
+            try:
+                import wave
+                w = wave.open("/tmp/tone.wav", "w")
+                w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+                w.writeframes(b"".join(
+                    struct.pack("<hh", int(12000 * math.sin(2 * math.pi * 440 * i / 48000)),
+                                int(12000 * math.sin(2 * math.pi * 440 * i / 48000)))
+                    for i in range(48000 * 3)))
+                w.close()
+                subprocess.Popen(["paplay", "/tmp/tone.wav"])
+                self.send_response(202)
+            except Exception as e:
+                print(f"tone failed: {e}", flush=True)
+                self.send_response(500)
             self._cors()
             self.send_header("Content-Length", "0")
             self.end_headers()
