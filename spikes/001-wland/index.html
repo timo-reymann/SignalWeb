@@ -43,10 +43,13 @@ import { createWland } from './client.mjs';
 const status = document.getElementById('status');
 let wl;
 
-// audio/upload service port: 8081 next to the relay by default, overridable
-// via ?audio= for mapped/proxied ports
-const AUDIO_PORT = new URLSearchParams(location.search).get('audio') ?? '8081';
-const AUDIO_BASE = location.protocol + '//' + location.hostname + ':' + AUDIO_PORT;
+// audio/upload service: 8081 next to the relay by default. ?audio= overrides
+// — either just the port (same host) or a full host:port authority (for a
+// proxy that routes the service under a different name/port).
+const audioParam = new URLSearchParams(location.search).get('audio');
+const AUDIO_BASE = audioParam && audioParam.includes(':')
+  ? location.protocol + '//' + audioParam
+  : location.protocol + '//' + location.hostname + ':' + (audioParam ?? '8081');
 const DROP_DIR_URI = 'file:///var/spool/signal-drop/';
 const log = (line) => {
   const el = document.getElementById('log');
@@ -104,7 +107,7 @@ function pumpAudio() {
       log('audio stream up');
       return res.body.pipeTo(new WritableStream({ write: pushBytes }));
     })
-    .catch((e) => log('audio down (' + e.message + ')'))
+    .catch((e) => log('audio down: ' + e.message + (e.cause ? ' — cause: ' + (e.cause.message ?? e.cause) : '')))
     .finally(() => { if (audioOn) setTimeout(pumpAudio, 2000); });
 }
 function startAudio() {
