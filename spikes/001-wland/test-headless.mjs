@@ -8,7 +8,8 @@
 import { createHeadless, encodePNG } from 'wland/headless';
 import { writeFileSync } from 'node:fs';
 
-const [link = 'ws://127.0.0.1:8080/ws', outDir = '/tmp/spike-shots'] = process.argv.slice(2);
+// default output next to the caller's cwd, never a publicly writable dir
+const [link = 'ws://127.0.0.1:8080/ws', outDir = './spike-shots'] = process.argv.slice(2);
 const hl = await createHeadless({ link });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

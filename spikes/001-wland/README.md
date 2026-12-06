@@ -34,7 +34,7 @@ docker run --rm -p 127.0.0.1:8080:8080 signal-web-wland-spike
 # page:    http://localhost:8080
 # headless tests:
 npm i wland@0.1.0-261205-78e4556
-node spikes/001-wland/test-headless.mjs ws://127.0.0.1:8080/ws /tmp/spike-shots
+node spikes/001-wland/test-headless.mjs ws://127.0.0.1:8080/ws ./spike-shots
 ```
 
 wland version pinned: `0.1.0-261205-78e4556` (npm dist-tags latest at spike

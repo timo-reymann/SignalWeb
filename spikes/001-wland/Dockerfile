@@ -22,7 +22,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends brotli curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 # The npm package ships the static wlandr relay brotli'd + the page assets.
-RUN curl -fsSL -o /tmp/wland.tgz \
+# no -L: the registry serves the tarball directly (verified 200, no redirect);
+# Sonar: HTTPS-enforced client, redirects not followed
+RUN curl -fsS -o /tmp/wland.tgz \
       "https://registry.npmjs.org/wland/-/wland-${WLAND_VERSION}.tgz" \
  && mkdir /tmp/wland && tar -xzf /tmp/wland.tgz -C /tmp/wland \
  && mkdir -p /out/web \
@@ -36,15 +38,15 @@ ARG signal_version="8.36.0"
 
 RUN set -e \
  && apt-get update \
- && apt-get install -y --no-install-recommends gnupg2 wget ca-certificates \
- && wget -O- https://updates.signal.org/desktop/apt/keys.asc | gpg --dearmor > /usr/share/keyrings/signal-desktop-keyring.gpg \
+ && apt-get install -y --no-install-recommends gnupg2 curl ca-certificates \
+ && curl -fsS https://updates.signal.org/desktop/apt/keys.asc | gpg --dearmor > /usr/share/keyrings/signal-desktop-keyring.gpg \
  && echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/signal-desktop-keyring.gpg] https://updates.signal.org/desktop/apt xenial main' \
       > /etc/apt/sources.list.d/signal-xenial.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       "signal-desktop=${signal_version}" \
       dbus-x11 fonts-dejavu-core \
- && apt-get purge -y gnupg2 wget \
+ && apt-get purge -y gnupg2 curl \
  && apt-get autoremove --yes \
  && apt-get clean autoclean \
  && rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/log/apt/* /var/log/dpkg.log \
