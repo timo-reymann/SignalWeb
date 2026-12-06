@@ -88,10 +88,16 @@ async function dropFiles(files) {
 // ---- audio: PCM s16le stereo 48 kHz from the container's PulseAudio monitor
 let audioCtx = null, audioOn = true, bufF32 = new Float32Array(0);
 window.__spike = { audioBytes: 0, level: null };
-function pushBytes(bytes) {
+let byteCarry = new Uint8Array(0);  // TCP splits chunks arbitrarily; keep
+function pushBytes(bytes) {         // whole 4-byte frames (2ch * s16) only
   window.__spike.audioBytes += bytes.byteLength;
-  const s16 = new Int16Array(bytes.buffer, bytes.byteOffset,
-                             bytes.byteLength >> 1);
+  const all = new Uint8Array(byteCarry.length + bytes.byteLength);
+  all.set(byteCarry);
+  all.set(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+          byteCarry.length);
+  const usable = all.byteLength - (all.byteLength % 4);
+  const s16 = new Int16Array(all.buffer, 0, usable >> 1);
+  byteCarry = all.slice(usable);
   const f32 = new Float32Array(s16.length);
   for (let i = 0; i < s16.length; i++) f32[i] = s16[i] / 32768;
   const merged = new Float32Array(bufF32.length + f32.length);
@@ -170,8 +176,13 @@ document.addEventListener('drop', async (ev) => {
   if (!files.length) { wl.engine.dragCancel(); return; }
   const uris = await dropFiles(files);
   if (!uris.length) { wl.engine.dragCancel(); return; }
+  // give the app's drag-action round trip a beat, then hand over the data
+  // and drop — plain dragDrop(): the bytes were already given, `true`
+  // (later mode) would contradict that and cancel
+  await new Promise((r) => setTimeout(r, 300));
+  log(`app drag action: ${wl.engine.dragAction()}`);
   wl.engine.dragData({ 'text/uri-list': uriList(uris) });
-  wl.engine.dragDrop(true);
+  wl.engine.dragDrop();
   log(`dropped ${files.length} file(s) into the app`);
 }, true);
 

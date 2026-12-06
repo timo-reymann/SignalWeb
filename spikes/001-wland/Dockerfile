@@ -46,6 +46,7 @@ RUN set -e \
       dbus-x11 \
       fonts-dejavu-core \
       foot \
+      pcmanfm \
       pulseaudio \
       pulseaudio-utils \
       python3 \

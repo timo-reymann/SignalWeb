@@ -16,6 +16,7 @@ import http.server
 import math
 import re
 import struct
+import time
 import subprocess
 import urllib.parse
 
@@ -23,6 +24,8 @@ UPLOAD_DIR = "/var/spool/signal-drop"
 PAREC_RATE = 48000
 PAREC_CMD = ["parec", "--format=s16le", f"--rate={PAREC_RATE}",
              "--channels=2", "--latency-msec=100"]
+GRACE_MS = 400      # keep streaming this long after the last sound
+SILENCE_RMS = 150   # the null sink's digital silence is exactly 0
 SAFE = re.compile(r"[^A-Za-z0-9._ -]")
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -77,12 +80,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
+        # silence suppression: raw PCM is ~190 KB/s even when nothing plays.
+        # Stream only while the last GRACE_MS contained sound above
+        # SILENCE_RMS, plus a small periodic keepalive chunk so proxies don't
+        # reap the idle connection (an empty chunk would end it).
         proc = subprocess.Popen(PAREC_CMD, stdout=subprocess.PIPE)
+        last_loud = time.monotonic()
+        last_keepalive = 0.0
         try:
             while True:
                 chunk = proc.stdout.read(8192)
                 if not chunk:
                     break
+                n = len(chunk) // 2
+                samples = struct.unpack("<%dh" % n, chunk[:n * 2])
+                rms = (sum(x * x for x in samples) / n) ** 0.5
+                now = time.monotonic()
+                if rms > SILENCE_RMS:
+                    last_loud = now
+                elif now - last_loud > GRACE_MS / 1000:
+                    if now - last_keepalive > 5:
+                        keep = b"\x00" * 256
+                        self.wfile.write(f"{len(keep):x}\r\n".encode())
+                        self.wfile.write(keep)
+                        self.wfile.write(b"\r\n")
+                        self.wfile.flush()
+                        last_keepalive = now
+                    continue
                 self.wfile.write(f"{len(chunk):x}\r\n".encode())
                 self.wfile.write(chunk)
                 self.wfile.write(b"\r\n")
