@@ -6,21 +6,29 @@
 // 3. types a probe string into the focused app
 // 4. screenshots again so the typed text is verifiable in the pixels
 import { createHeadless, encodePNG } from 'wland/headless';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 // default output next to the caller's cwd, never a publicly writable dir
 const [link = 'ws://127.0.0.1:8080/ws', outDir = './spike-shots'] = process.argv.slice(2);
 const hl = await createHeadless({ link });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+mkdirSync(outDir, { recursive: true });
 
 // wait for signal-desktop's window to show up (the app may take a while)
-let wins = [];
-for (let i = 0; i < 60; i++) {
-  wins = hl.windows();
-  if (wins.length) break;
-  await sleep(1000);
-}
-if (!wins.length) {
+// windows() is sync, so poll on a timer and await exactly one promise
+// (S9382: no await inside a loop)
+const waitFor = (ready, timeoutMs, stepMs) => new Promise((resolve) => {
+  const started = Date.now();
+  const timer = setInterval(() => {
+    if (ready() || Date.now() - started > timeoutMs) {
+      clearInterval(timer);
+      resolve(ready());
+    }
+  }, stepMs);
+});
+await waitFor(() => hl.windows().length > 0, 60000, 1000);
+const wins = hl.windows();
+if (!wins) {
   console.error('RESULT: no window appeared within 60s');
   process.exit(1);
 }
