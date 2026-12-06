@@ -25,6 +25,8 @@ pickers), project is v0.1.x with one author.
 | 3 | Can you type into it? | headless `type()` probe + screenshot | Medium |
 | 4 | German input (umlauts) via a real browser? | code inspection of `input.mjs` (browser test pending) | High |
 | 5 | File picker (attachment upload) works? | click through to the attach dialog in a browser | Medium — not done yet |
+| 6 | File drag & drop into the app? | custom page with an upload hook (`dnd.files`) | Solved by the page |
+| 7 | Audio playback? | PulseAudio in the container streamed to WebAudio | Solved by the page |
 
 ## Setup
 
@@ -37,7 +39,7 @@ npm i wland@0.1.0-261205-78e4556
 node spikes/001-wland/test-headless.mjs ws://127.0.0.1:8080/ws ./spike-shots
 ```
 
-The page is [`kiosk.html`](kiosk.html), not wland's demo desktop: no
+The page is [`index.html`](index.html), not wland's demo desktop: no
 taskbar, the compositor fills the whole tab, and every toplevel is kept
 maximized and can't be minimized (cage-style), so signal-desktop is the only
 thing on screen and follows the tab's size. Alt+F9/F10/F11 and Alt+drag are
@@ -45,6 +47,40 @@ off.
 
 wland version pinned: `0.1.0-261205-78e4556` (npm dist-tags latest at spike
 time). signal-desktop `8.36.0`, same as the production Dockerfile pins.
+
+## The custom page (page/index.html)
+
+The bundled demo page works, but a real SignalWeb build replaces it. This
+spike ships a custom page closing the gaps found live:
+
+- **File drag & drop into the app** — the client's dnd bridge already turns
+  browser drops into Wayland drags, but without a `files` hook a file lands
+  as raw content under its MIME type, which Chromium apps (Signal included)
+  ignore. The page passes `dnd: { files }`: dropped files are uploaded to a
+  small stdlib-only service in the container (`spike-services.py`, port
+  8081) and offered to the app as `text/uri-list` pointing into
+  `/var/spool/signal-drop` — the normal Electron drop path.
+- **Audio playback** — wland has no audio at all (Wayland carries none).
+  The container runs PulseAudio (null sink, what signal-desktop plays
+  through); the service streams the sink monitor as s16le stereo 48 kHz
+  chunked HTTP (`GET :8081/audio`), the page plays it via WebAudio
+  (resume-on-first-interaction for the autoplay policy). This mirrors what
+  jlesage's baseimage-gui does with `WEB_AUDIO=1`, minus the websocket
+  framing. Mic capture stays a future item (absent in prod today too).
+- **Notifications** — Signal puts unread counts in its window title; the
+  page watches `view.windows()` and fires a browser Notification with the
+  count when the tab is hidden.
+- **Fullscreen** — `browserFullscreen: true` (an app's fullscreen
+  fullscreens the browser tab) plus a toolbar button.
+
+Verified in a real browser (Chromium): page connects, windows render,
+audio RMS metered at exactly the expected amplitude for a test tone played
+via `paplay` in the container, upload service round-trips, drag offer
+delivered to the signal surface (`dragMotion` conn 1/surface 3, drop
+delivered, file present in the container). Still needing a linked device:
+attachment appearing in the chat UI, and a real OS drag (the automated
+check used synthetic DragEvents, which can't carry `effectAllowed` the way
+a real drag does).
 
 ## Findings
 

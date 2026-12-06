@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<!-- Kiosk page for SignalWeb (wland spike): replaces wland's demo desktop
+     (taskbar, floating windows). The compositor's output is the whole
+     viewport and every toplevel is kept maximized, cage-style, so
+     signal-desktop is the only thing on screen. Served via
+     `wlandr --web-root`, next to the wland SDK modules it imports.
+
+     Beyond the plain kiosk, this page closes the gaps the bundled page
+     leaves open:
+     - file drag & drop into the app: dropped files are uploaded to the
+       container (spike-services.py) and offered as text/uri-list
+     - audio: PulseAudio in the container, streamed as s16le stereo 48 kHz
+       to the page and played through WebAudio
+     - notifications: Signal's unread count lives in its window title -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signal</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  #desktop { position: fixed; inset: 0; overflow: hidden; background: #000; }
+  #status { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 10;
+    padding: 6px 14px; border-radius: 14px; background: rgb(20 23 30 / .9); color: #e4e7ee;
+    font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; user-select: none; }
+  #status[hidden] { display: none; }
+  #status button { margin-left: 8px; padding: 2px 8px; border: 0; border-radius: 6px;
+    background: #2c3444; color: inherit; cursor: pointer; }
+  #log { position: fixed; right: .5em; bottom: .5em; max-width: 24em; max-height: 8em;
+    overflow: auto; font: 11px/1.4 monospace; color: #9aa3b2;
+    background: rgb(13 15 20 / .85); border: 1px solid #262b36; border-radius: 6px;
+    padding: .4em .6em; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="desktop"></div>
+<div id="status" hidden></div>
+<div id="log"></div>
+
+<script type="module">
+import { createWland } from './client.mjs';
+
+const status = document.getElementById('status');
+let wl;
+
+// audio/upload service port: 8081 next to the relay by default, overridable
+// via ?audio= for mapped/proxied ports
+const AUDIO_PORT = new URLSearchParams(location.search).get('audio') ?? '8081';
+const AUDIO_BASE = location.protocol + '//' + location.hostname + ':' + AUDIO_PORT;
+const DROP_DIR_URI = 'file:///var/spool/signal-drop/';
+const log = (line) => {
+  const el = document.getElementById('log');
+  el.prepend(document.createTextNode(line + '\n'));
+  while (el.childNodes.length > 40) el.lastChild.remove();
+};
+window.addEventListener('error', (e) => log('error: ' + e.message));
+window.addEventListener('unhandledrejection', (e) => log('rejection: ' + e.reason));
+
+function showStatus(text, withTakeBack = false) {
+  status.hidden = false;
+  status.textContent = text;
+  if (withTakeBack) {
+    const back = document.createElement('button');
+    back.textContent = 'Take back';
+    back.onclick = () => location.reload();
+    status.append(back);
+  }
+}
+
+// ---- file drag & drop: the page gets the OS drag, uploads the bytes, and
+// ---- the app is offered text/uri-list pointing into the container's fs
+async function dropFiles(files) {
+  const uris = [];
+  for (const f of files) {
+    const res = await fetch(`${AUDIO_BASE}/upload/${encodeURIComponent(f.name)}`, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: f,
+    });
+    if (!res.ok) { log(`upload failed: ${f.name} (${res.status})`); continue; }
+    const name = await res.text();
+    uris.push(DROP_DIR_URI + name);
+    log(`dropped file ${f.name} -> ${name}`);
+  }
+  return uris;
+}
+
+// ---- audio: PCM s16le stereo 48 kHz from the container's PulseAudio monitor
+let audioCtx = null, audioOn = true, bufF32 = new Float32Array(0);
+window.__spike = { audioBytes: 0, level: null };
+async function pumpAudio() {
+  while (audioOn) {
+    try {
+      const res = await fetch(AUDIO_BASE + '/audio');
+      if (!res.ok || !res.body) throw new Error('audio ' + res.status);
+      log('audio stream up');
+      const reader = res.body.getReader();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        window.__spike.audioBytes += value.byteLength;
+        const s16 = new Int16Array(value.buffer, value.byteOffset,
+                                   value.byteLength >> 1);
+        const f32 = new Float32Array(s16.length);
+        for (let i = 0; i < s16.length; i++) f32[i] = s16[i] / 32768;
+        const merged = new Float32Array(bufF32.length + f32.length);
+        merged.set(bufF32); merged.set(f32, bufF32.length);
+        bufF32 = merged;
+      }
+    } catch (e) { log('audio down (' + e.message + ')'); }
+    if (audioOn) await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+function startAudio() {
+  audioCtx = new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
+  const sp = audioCtx.createScriptProcessor(2048, 0, 2);
+  sp.onaudioprocess = (ev) => {
+    const frames = sp.bufferSize / 2 | 0;
+    const need = frames * 2;
+    const chunk = bufF32.length >= need ? bufF32.subarray(0, need)
+                                        : new Float32Array(need);
+    bufF32 = bufF32.length >= need ? bufF32.subarray(need) : new Float32Array(0);
+    if (bufF32.length > 48000 * 2 * 2) bufF32 = bufF32.subarray(-48000); // cap ~0.5s
+    const l = ev.outputBuffer.getChannelData(0);
+    const r = ev.outputBuffer.getChannelData(1);
+    for (let i = 0; i < frames; i++) { l[i] = chunk[i * 2]; r[i] = chunk[i * 2 + 1]; }
+    let sum = 0;
+    for (let i = 0; i < l.length; i++) sum += l[i] * l[i] + r[i] * r[i];
+    window.__spike.level = Math.sqrt(sum / (l.length + r.length));
+  };
+  sp.connect(audioCtx.destination);
+  // browsers suspend an AudioContext until a user gesture: resume on the
+  // first click/keypress anywhere (idempotent)
+  document.addEventListener('pointerdown', () => audioCtx?.resume());
+  document.addEventListener('keydown', () => audioCtx?.resume());
+  pumpAudio();
+}
+
+// ---- notifications: Signal puts unread counts in its window title
+let lastTitles = new Map();
+function notifyOnTitle() {
+  for (const w of wl.windows()) {
+    const prev = lastTitles.get(w.key);
+    lastTitles.set(w.key, w.title);
+    if (prev === undefined || prev === w.title) continue;
+    if (document.hidden && Notification.permission === 'granted' &&
+        /\(\d+\)/.test(w.title)) {
+      new Notification(w.title, { body: 'Signal (wland spike)' });
+      log('notification: ' + w.title);
+    }
+  }
+}
+
+// Every toplevel fills the screen and can't be minimized: there is no
+// taskbar to bring a minimized window back. Only act on a state that differs,
+// so the window list change each call causes doesn't loop.
+let pending = false;
+function enforceKiosk() {
+  if (pending || !wl) return;
+  pending = true;
+  queueMicrotask(() => {
+    pending = false;
+    const list = wl.windows();
+    for (const w of list) {
+      if (w.minimized) w.restore();
+      if (!w.maximized && !w.fullscreen) w.setMaximized(true);
+    }
+    const focused = list.find((w) => w.focused) ?? list[0];
+    document.title = focused?.title || 'Signal';
+  });
+  notifyOnTitle();
+}
+
+try {
+  wl = await createWland({
+    container: document.getElementById('desktop'),
+    // no Alt+F9 (minimize) / Alt+F10 / Alt+F11, no Alt+drag of windows
+    shortcuts: false,
+    // an app's fullscreen also fullscreens the browser tab
+    browserFullscreen: true,
+    // plain-text clipboard, both ways
+    clipboard: true,
+    // files land in the container; the app is offered text/uri-list
+    dnd: { files: dropFiles, filesTimeout: 60000 },
+    onWindowsChange: enforceKiosk,
+    onEvent(ev) {
+      switch (ev.type) {
+        case 'open': status.hidden = true; break;
+        case 'error': console.warn('wland:', ev.detail); break;
+        case 'close':
+          // Another tab took the session over: don't reload automatically,
+          // that would ping-pong between the tabs.
+          if (ev.takenOver) showStatus('Signal is open in another tab', true);
+          else {
+            showStatus('disconnected, reconnecting…');
+            setTimeout(() => location.reload(), 3000);
+          }
+          break;
+      }
+    },
+  });
+  enforceKiosk();
+  startAudio();
+  log('kiosk ready — drop files on the window to attach them');
+} catch (e) {
+  showStatus(`failed to start: ${e}`);
+}
+</script>
+</body>
+</html>

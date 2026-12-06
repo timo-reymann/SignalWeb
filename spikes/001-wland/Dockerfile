@@ -46,6 +46,9 @@ RUN set -e \
       dbus-x11 \
       fonts-dejavu-core \
       foot \
+      pulseaudio \
+      pulseaudio-utils \
+      python3 \
       "signal-desktop=${signal_version}" \
  && apt-get purge -y curl gnupg2 \
  && apt-get autoremove --yes \
@@ -58,12 +61,15 @@ RUN set -e \
 
 COPY --from=wland-dist /out/wlandr /usr/local/bin/wlandr
 COPY --from=wland-dist /out/web /usr/local/share/wland/web
-# kiosk page instead of wland's demo desktop: no taskbar, signal fills the tab
-COPY --chmod=0644 spikes/001-wland/kiosk.html /usr/local/share/wland/web/index.html
+# the kiosk page replaces the bundled one (same dir: the SDK modules it
+# imports live there); services: upload hook for DnD + PCM audio stream
+COPY --chmod=0644 spikes/001-wland/index.html /usr/local/share/wland/web/index.html
+COPY spikes/001-wland/spike-services.py /usr/local/bin/spike-services
 COPY spikes/001-wland/entrypoint.sh /usr/local/bin/spike-entrypoint
 # signal-desktop refuses to run as root
 RUN chmod 0755 /usr/local/bin/spike-entrypoint \
- && useradd --uid 1000 --create-home --shell /bin/bash signal
+ && useradd --uid 1000 --create-home --shell /bin/bash signal \
+ && mkdir -p /var/spool/signal-drop && chown 1000 /var/spool/signal-drop
 USER 1000
 WORKDIR /home/signal
 
@@ -73,5 +79,5 @@ ENV LANG=C.UTF-8 \
     GDK_BACKEND=wayland \
     WLAND_PROFILE=session
 
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/spike-entrypoint"]

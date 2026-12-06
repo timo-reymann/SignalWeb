@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Spike services: file uploads for the DnD hook + PCM audio streaming.
+
+stdlib only, two concerns on one port:
+
+- POST /upload/<name>   store bytes in /var/spool/signal-drop, reply with the
+                        bare file name (the page turns it into a file:// URI
+                        the app reads). Content-Type text/plain keeps the
+                        request simple (no CORS preflight needed).
+- GET  /audio           chunked stream of the default PulseAudio sink's
+                        monitor: s16le, stereo, 48 kHz (parec subprocess per
+                        client). Silence stays silent — parec emits nothing
+                        when nothing plays.
+"""
+import http.server
+import re
+import subprocess
+import urllib.parse
+
+UPLOAD_DIR = "/var/spool/signal-drop"
+PAREC_RATE = 48000
+PAREC_CMD = ["parec", "--format=s16le", f"--rate={PAREC_RATE}",
+             "--channels=2", "--latency-msec=100"]
+SAFE = re.compile(r"[^A-Za-z0-9._ -]")
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def _cors(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+
+    def do_POST(self):
+        if not self.path.startswith("/upload/"):
+            self.send_error(404); return
+        name = urllib.parse.unquote(self.path[len("/upload/"):])
+        name = SAFE.sub("_", name)[:200] or "dropped-file"
+        length = int(self.headers.get("Content-Length", "0"))
+        if length > 200 * 1024 * 1024:
+            self.send_error(413); return
+        with open(f"{UPLOAD_DIR}/{name}", "wb") as out:
+            remaining = length  # read exactly Content-Length: rfile is a
+            while remaining:    # keep-alive socket, not a file with an EOF
+                chunk = self.rfile.read(min(65536, remaining))
+                if not chunk:
+                    break
+                out.write(chunk)
+                remaining -= len(chunk)
+        self.send_response(200)
+        self._cors()
+        self.send_header("Content-Type", "text/plain")
+        body = name.encode()
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        print(f"upload: {name} ({length} bytes)", flush=True)
+
+    def do_GET(self):
+        if self.path != "/audio":
+            self.send_error(404); return
+        self.send_response(200)
+        self._cors()
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Transfer-Encoding", "chunked")
+        self.end_headers()
+        proc = subprocess.Popen(PAREC_CMD, stdout=subprocess.PIPE)
+        try:
+            while True:
+                chunk = proc.stdout.read(8192)
+                if not chunk:
+                    break
+                self.wfile.write(f"{len(chunk):x}\r\n".encode())
+                self.wfile.write(chunk)
+                self.wfile.write(b"\r\n")
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            proc.terminate()
+
+    def log_message(self, *a):  # default logging is noisy per-request
+        pass
+
+if __name__ == "__main__":
+    subprocess.run(["mkdir", "-p", UPLOAD_DIR], check=False)
+    http.server.ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()

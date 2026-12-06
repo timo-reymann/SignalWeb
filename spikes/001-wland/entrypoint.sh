@@ -9,6 +9,15 @@ export WAYLAND_DISPLAY=wayland-0
 unset DISPLAY
 ulimit -c 0
 
+# audio + upload services (page DnD hook and WebAudio stream)
+python3 /usr/local/bin/spike-services &
+
+# pulseaudio before the app: signal-desktop plays through the null sink and
+# the page streams the monitor (see spike-services.py GET /audio)
+pulseaudio --start --exit-idle-time=-1 --daemonize \
+  --log-target=stderr 2>>"$XDG_RUNTIME_DIR/pulseaudio.log" \
+  || echo "spike: pulseaudio failed to start, audio stays down" >&2
+
 wlandr --profile "${WLAND_PROFILE:-session}" --host 0.0.0.0 \
   --port "${WLAND_PORT:-8080}" --display "$WAYLAND_DISPLAY" \
   --xwayland off --web-root /usr/local/share/wland/web &
@@ -32,5 +41,5 @@ while :; do
 done &
 APP=$!
 
-trap 'kill -TERM $RELAY $APP 2>/dev/null || true' TERM INT HUP
+trap 'kill -TERM $RELAY $APP 2>/dev/null; pkill -f spike-services 2>/dev/null; pulseaudio --kill 2>/dev/null || true' TERM INT HUP
 wait $RELAY
