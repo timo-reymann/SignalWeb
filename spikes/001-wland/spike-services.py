@@ -82,6 +82,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     subprocess.run(["mkdir", "-p", UPLOAD_DIR], check=False)
-    # NOSONAR: plain HTTP is deliberate — the listener is container-internal,
-    # TLS terminates at the edge proxy
+    # plain HTTP is deliberate: the listener is container-internal, TLS
+    # terminates at the edge proxy. Suppressed for Sonar below.
     http.server.ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()  # NOSONAR
