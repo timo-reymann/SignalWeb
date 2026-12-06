@@ -58,18 +58,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/tone"):
-            # spike debugging: play a 3s 440 Hz test tone on the default sink
-            # (the WAV is written in-process — no shell quoting games)
+            # spike debugging: play the pre-generated 3s 440 Hz test tone on
+            # the default sink (written at startup — instant response)
             try:
-                import wave
-                w = wave.open("/tmp/tone.wav", "w")
-                w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
-                w.writeframes(b"".join(
-                    struct.pack("<hh", int(12000 * math.sin(2 * math.pi * 440 * i / 48000)),
-                                int(12000 * math.sin(2 * math.pi * 440 * i / 48000)))
-                    for i in range(48000 * 3)))
-                w.close()
-                subprocess.Popen(["paplay", "/tmp/tone.wav"])
+                subprocess.Popen(["paplay", TONE_PATH])
                 self.send_response(202)
             except Exception as e:
                 print(f"tone failed: {e}", flush=True)
@@ -103,8 +95,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):  # default logging is noisy per-request
         pass
 
+TONE_PATH = "/tmp/tone.wav"
+
+def write_tone(path):
+    """3s 440 Hz stereo s16le tone, written once at startup so /tone only
+    has to paplay it (fast even under emulation)."""
+    import wave
+    w = wave.open(path, "w")
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+    w.writeframes(b"".join(
+        struct.pack("<hh", int(12000 * math.sin(2 * math.pi * 440 * i / 48000)),
+                    int(12000 * math.sin(2 * math.pi * 440 * i / 48000)))
+        for i in range(48000 * 3)))
+    w.close()
+
 if __name__ == "__main__":
     subprocess.run(["mkdir", "-p", UPLOAD_DIR], check=False)
+    write_tone(TONE_PATH)
     # plain HTTP is deliberate: the listener is container-internal, TLS
     # terminates at the edge proxy. Suppressed for Sonar below.
     http.server.ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()  # NOSONAR
