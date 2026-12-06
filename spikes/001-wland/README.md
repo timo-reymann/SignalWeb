@@ -1,0 +1,118 @@
+# Spike 001: wland as SignalWeb's display backend
+
+**Question:** can [wland](https://github.com/pithings/wland) (a Wayland
+compositor compiled to WebAssembly + a thin relay) replace the jlesage
+`baseimage-gui` X11/noVNC stack as the way SignalWeb shows signal-desktop in
+a browser tab?
+
+**Why it might be better:** no VNC/self-signed HTTPS plumbing, plain-text
+clipboard bridged with the page, changed-rect streaming instead of
+always-pushing VNC, and `--profile session` keeps the app alive across page
+reloads — the main gap of a browser-composited desktop.
+
+**Why it might not:** signal-desktop is Electron; nobody has run it against
+wland. Known wland limits that could hurt: keyboard layout fixed to US
+(input maps `event.code` through a US evdev table — bad for a de_DE user),
+no audio at all, no notification daemon, no xdg-desktop-portal (file
+pickers), project is v0.1.x with one author.
+
+## Sub-questions
+
+| # | Question | How this spike answers it | Risk |
+|---|----------|--------------------------|------|
+| 1 | Does signal-desktop connect to wlandr and render? | build image, headless SDK lists windows + screenshots | High |
+| 2 | Does it survive? (restart, page reload) | kill it, re-open page, check windows persist | Medium |
+| 3 | Can you type into it? | headless `type()` probe + screenshot | Medium |
+| 4 | German input (umlauts) via a real browser? | code inspection of `input.mjs` (browser test pending) | High |
+| 5 | File picker (attachment upload) works? | click through to the attach dialog in a browser | Medium — not done yet |
+
+## Setup
+
+```sh
+docker build -t signal-web-wland-spike -f spikes/001-wland/Dockerfile .
+docker run --rm -p 127.0.0.1:8080:8080 signal-web-wland-spike
+# page:    http://localhost:8080
+# headless tests:
+npm i wland@0.1.0-261205-78e4556
+node spikes/001-wland/test-headless.mjs ws://127.0.0.1:8080/ws /tmp/spike-shots
+```
+
+wland version pinned: `0.1.0-261205-78e4556` (npm dist-tags latest at spike
+time). signal-desktop `8.36.0`, same as the production Dockerfile pins.
+
+## Findings
+
+Tested on epsilon, 2026-12-06, `wlandr 0.1.0-261205-78e4556`, signal-desktop 8.36.0.
+Screenshots in [`shots/`](shots/) (captured through the headless engine, i.e.
+exactly the pixels a browser tab would draw).
+
+**1. Rendering — WORKS.** signal-desktop attaches to wlandr as a plain
+Wayland client (2 app conns) and renders completely: menu bar, QR link
+screen, fonts, layout — no artifacts, no blank surfaces
+([01-initial.png](shots/01-initial.png)). Only benign errors in its log
+(no DRM render node — expected with `--disable-gpu`, no system bus socket).
+
+**2. Session persistence — WORKS.** With `--profile session`, both windows
+(signal + foot) survived a full engine disconnect/reconnect cycle — the
+same thing a page reload or a closed-and-reopened tab does. A container
+restart relaunches signal fresh; `/config` persistence is not ported in
+this spike (jlesage volume wiring untouched).
+
+**3. Input — WORKS (compositor path).** Headless-typed
+`echo wland-typing-ok` into a terminal in the desktop; the command was
+typed, executed and echoed ([03-foot-typed.png](shots/03-foot-typed.png)).
+signal-desktop's own text field is NOT tested yet: the onboarding screen
+has no text input, and exercising it needs a linked device.
+
+**4. German input — BROKEN at the code level (blocker for de_DE).**
+`wland`'s input maps `event.code` (physical key position) through a fixed
+US evdev table and ignores `event.key` (the layout-aware value the browser
+already computed). On a QWERTZ keyboard that produces:
+`z`↔`y` swapped (German z sits at code `KeyY` → arrives as `y`), `ü`
+(`BracketLeft`) arrives as `[`, `ß` arrives as `-`, ö/ä unreachable.
+See `input.mjs` `sink.addEventListener("keydown")` → `EVDEV[ev.code]`.
+Only mitigations today: type on a US layout, or paste; a real fix is an
+upstream feature (layout/keymap option). Not yet double-checked in a live
+browser, but the mechanism is unambiguous.
+
+**5. File picker / attachment upload — NOT TESTED.** wland ships no
+xdg-desktop-portal; whether Electron's GTK file chooser works as a Wayland
+popup is untested. Needs a browser session + a linked device.
+
+**Resources:** idle-ish container: 391 MiB RSS, ~0.4 % CPU. Spike image
+1.08 GB. Build is one shot, no jlesage/Xvfb/x11vnc/noVNC plumbing anywhere.
+
+## Verdict: PARTIAL
+
+### What worked
+- signal-desktop runs as a native Wayland client under wlandr and renders
+  pixel-perfect (question 1 — the big one)
+- apps survive page reloads (`--profile session`), the main gap this
+  replaces noVNC to solve (question 2)
+- keyboard input reaches apps end-to-end (question 3, via a test target —
+  signal's own field needs a linked device)
+
+### What didn't
+- German keyboard input (question 4): fixed US layout is a blocker for the
+  de_DE use case as it stands
+- file picker / attachments untested (question 5); audio and notifications
+  are known-absent upstream and stay on the limitations list
+
+### Surprises
+- It worked on the first try: no special-casing of Electron beyond the
+  chromium flags wland already documents (`--ozone-platform=wayland
+  --no-sandbox --disable-gpu --disable-dev-shm-usage`) plus a session dbus
+  via `dbus-run-session`
+- The whole stack is ~1.3 MB of new binaries (wlandr + wasm page) replacing
+  Xvfb + x11vnc + noVNC
+
+### Recommendation for the real build
+- The architecture is sound — proceed **only after** two browser-side
+  checks with a linked device: (a) umlaut typing in a real browser (expect
+  broken; then decide: US layout acceptable, or file an upstream
+  layout-support issue first), (b) the attach/file-picker dialog.
+- If both pass, the port is small: swap this spike's Dockerfile content
+  into the production one, keep `/config` + the signal-desktop install
+  logic, serve behind traefik/auth instead of self-signed 5800, and drop
+  the noVNC clipboard/notification workarounds where wland covers them
+  (plain-text clipboard yes; notifications need a custom page).
