@@ -48,7 +48,7 @@ off.
 wland version pinned: `0.1.0-261205-78e4556` (npm dist-tags latest at spike
 time). signal-desktop `8.36.0`, same as the production Dockerfile pins.
 
-## The custom page (page/index.html)
+## The custom page (index.html)
 
 The bundled demo page works, but a real SignalWeb build replaces it. This
 spike ships a custom page closing the gaps found live:
@@ -72,6 +72,8 @@ spike ships a custom page closing the gaps found live:
   count when the tab is hidden.
 - **Fullscreen** — `browserFullscreen: true` (an app's fullscreen
   fullscreens the browser tab) plus a toolbar button.
+- **Kiosk** — every toplevel is kept maximized (cage-style), no taskbar,
+  no window shortcuts: signal-desktop is the only thing on screen.
 
 Verified in a real browser (Chromium): page connects, windows render,
 audio RMS metered at exactly the expected amplitude for a test tone played
