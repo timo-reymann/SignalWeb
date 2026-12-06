@@ -48,6 +48,14 @@ off.
 wland version pinned: `0.1.0-261205-78e4556` (npm dist-tags latest at spike
 time). signal-desktop `8.36.0`, same as the production Dockerfile pins.
 
+> **Gotcha:** open the page at `http://127.0.0.1:8080`, not
+> `http://localhost:8080`. The page derives the audio/upload service URL
+> from the page's own hostname; browsers resolve `localhost` to `::1`
+> first, and Docker's port proxy may only listen on IPv4 — so the page
+> loads but the audio fetch fails while `curl` (which falls back to IPv4)
+> says the port is open. `?audio=127.0.0.1:8081` overrides the host:port
+> for mapped/proxied setups.
+
 ## The custom page (index.html)
 
 The bundled demo page works, but a real SignalWeb build replaces it. This
