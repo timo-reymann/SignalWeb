@@ -134,7 +134,23 @@ popup is untested. Needs a browser session + a linked device.
 **Resources:** idle-ish container: 391 MiB RSS, ~0.4 % CPU. Spike image
 1.08 GB. Build is one shot, no jlesage/Xvfb/x11vnc/noVNC plumbing anywhere.
 
-## Verdict: PARTIAL
+## Verdict: CLOSED — staying on the noVNC stack (2026-12-06)
+
+Live-tested with a linked device. Where it landed:
+
+| Area | Result |
+|---|---|
+| Rendering, session persistence, plain-text clipboard, typing | ✅ **clipboard is wland's standout win** — it "just works" both ways |
+| German keyboard layout | ❌ blocker, fix lives upstream (pithings/wland#5) |
+| File drag & drop | ❌ the built-in bridge ignores OS file drops; the direct upload→uri-list path worked mechanically but Signal refused the drag (`drag action: 0`). Needs more protocol reverse-engineering than the spike warranted |
+| Audio | ❌ distorts and stutters; raw PCM over chunked HTTP + a ScriptProcessor jitter buffer is not enough — this wants a real streaming transport and buffer design |
+| Config volume | ⚠ mounting over `$HOME/.config` crashes Electron's `userData` resolution; prod image would need explicit `HOME`/`XDG_CONFIG_HOME` |
+
+The architecture is sound and the clipboard alone is tempting, but with
+layout, DnD and audio all open, the current jlesage/noVNC image is the
+better daily driver. Revisit when wland lands: keyboard layout support,
+a file-drop story for the selection bridge, and an audio answer — or when
+someone builds those three on top. The branch is kept as reference.
 
 ### What worked
 - signal-desktop runs as a native Wayland client under wlandr and renders
