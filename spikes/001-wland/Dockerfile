@@ -58,6 +58,8 @@ RUN set -e \
 
 COPY --from=wland-dist /out/wlandr /usr/local/bin/wlandr
 COPY --from=wland-dist /out/web /usr/local/share/wland/web
+# kiosk page instead of wland's demo desktop: no taskbar, signal fills the tab
+COPY --chmod=0644 spikes/001-wland/kiosk.html /usr/local/share/wland/web/index.html
 COPY spikes/001-wland/entrypoint.sh /usr/local/bin/spike-entrypoint
 # signal-desktop refuses to run as root
 RUN chmod 0755 /usr/local/bin/spike-entrypoint \

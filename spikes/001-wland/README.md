@@ -37,6 +37,12 @@ npm i wland@0.1.0-261205-78e4556
 node spikes/001-wland/test-headless.mjs ws://127.0.0.1:8080/ws ./spike-shots
 ```
 
+The page is [`kiosk.html`](kiosk.html), not wland's demo desktop: no
+taskbar, the compositor fills the whole tab, and every toplevel is kept
+maximized and can't be minimized (cage-style), so signal-desktop is the only
+thing on screen and follows the tab's size. Alt+F9/F10/F11 and Alt+drag are
+off.
+
 wland version pinned: `0.1.0-261205-78e4556` (npm dist-tags latest at spike
 time). signal-desktop `8.36.0`, same as the production Dockerfile pins.
 
