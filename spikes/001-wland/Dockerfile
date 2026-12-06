@@ -23,7 +23,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 # The npm package ships the static wlandr relay brotli'd + the page assets.
 # ADD fetch: the registry serves the tarball directly over HTTPS (verified
-# 200, no redirects). TODO for a non-spike build: pin the tarball's checksum.
+# 200, no redirects). A non-spike build should pin the tarball's checksum.
 ADD https://registry.npmjs.org/wland/-/wland-${WLAND_VERSION}.tgz /tmp/wland.tgz
 RUN mkdir /tmp/wland && tar -xzf /tmp/wland.tgz -C /tmp/wland \
  && mkdir -p /out/web \
