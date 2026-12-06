@@ -64,7 +64,7 @@ COPY --from=wland-dist /out/web /usr/local/share/wland/web
 # the kiosk page replaces the bundled one (same dir: the SDK modules it
 # imports live there); services: upload hook for DnD + PCM audio stream
 COPY --chmod=0644 spikes/001-wland/index.html /usr/local/share/wland/web/index.html
-COPY spikes/001-wland/spike-services.py /usr/local/bin/spike-services
+COPY --chmod=0755 spikes/001-wland/spike-services.py /usr/local/bin/spike-services
 COPY spikes/001-wland/entrypoint.sh /usr/local/bin/spike-entrypoint
 # signal-desktop refuses to run as root
 RUN chmod 0755 /usr/local/bin/spike-entrypoint \
