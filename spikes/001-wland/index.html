@@ -70,50 +70,48 @@ function showStatus(text, withTakeBack = false) {
 // ---- file drag & drop: the page gets the OS drag, uploads the bytes, and
 // ---- the app is offered text/uri-list pointing into the container's fs
 async function dropFiles(files) {
-  const uris = [];
-  for (const f of files) {
+  const results = await Promise.all(files.map(async (f) => {
     const res = await fetch(`${AUDIO_BASE}/upload/${encodeURIComponent(f.name)}`, {
       method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: f,
     });
-    if (!res.ok) { log(`upload failed: ${f.name} (${res.status})`); continue; }
+    if (!res.ok) { log(`upload failed: ${f.name} (${res.status})`); return null; }
     const name = await res.text();
-    uris.push(DROP_DIR_URI + name);
     log(`dropped file ${f.name} -> ${name}`);
-  }
-  return uris;
+    return DROP_DIR_URI + name;
+  }));
+  return results.filter(Boolean);
 }
 
 // ---- audio: PCM s16le stereo 48 kHz from the container's PulseAudio monitor
 let audioCtx = null, audioOn = true, bufF32 = new Float32Array(0);
 window.__spike = { audioBytes: 0, level: null };
-async function pumpAudio() {
-  while (audioOn) {
-    try {
-      const res = await fetch(AUDIO_BASE + '/audio');
+function pushBytes(bytes) {
+  window.__spike.audioBytes += bytes.byteLength;
+  const s16 = new Int16Array(bytes.buffer, bytes.byteOffset,
+                             bytes.byteLength >> 1);
+  const f32 = new Float32Array(s16.length);
+  for (let i = 0; i < s16.length; i++) f32[i] = s16[i] / 32768;
+  const merged = new Float32Array(bufF32.length + f32.length);
+  merged.set(bufF32); merged.set(f32, bufF32.length);
+  bufF32 = merged;
+}
+function pumpAudio() {
+  if (!audioOn) return;
+  // pipeTo runs the read loop in the browser: no await in a loop here
+  fetch(AUDIO_BASE + '/audio')
+    .then((res) => {
       if (!res.ok || !res.body) throw new Error('audio ' + res.status);
       log('audio stream up');
-      const reader = res.body.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        window.__spike.audioBytes += value.byteLength;
-        const s16 = new Int16Array(value.buffer, value.byteOffset,
-                                   value.byteLength >> 1);
-        const f32 = new Float32Array(s16.length);
-        for (let i = 0; i < s16.length; i++) f32[i] = s16[i] / 32768;
-        const merged = new Float32Array(bufF32.length + f32.length);
-        merged.set(bufF32); merged.set(f32, bufF32.length);
-        bufF32 = merged;
-      }
-    } catch (e) { log('audio down (' + e.message + ')'); }
-    if (audioOn) await new Promise((r) => setTimeout(r, 2000));
-  }
+      return res.body.pipeTo(new WritableStream({ write: pushBytes }));
+    })
+    .catch((e) => log('audio down (' + e.message + ')'))
+    .finally(() => { if (audioOn) setTimeout(pumpAudio, 2000); });
 }
 function startAudio() {
   audioCtx = new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
   const sp = audioCtx.createScriptProcessor(2048, 0, 2);
   sp.onaudioprocess = (ev) => {
-    const frames = sp.bufferSize / 2 | 0;
+    const frames = Math.trunc(sp.bufferSize / 2);
     const need = frames * 2;
     const chunk = bufF32.length >= need ? bufF32.subarray(0, need)
                                         : new Float32Array(need);

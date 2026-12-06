@@ -82,4 +82,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     subprocess.run(["mkdir", "-p", UPLOAD_DIR], check=False)
+    # plain HTTP is deliberate: the service only listens inside the
+    # container network; TLS terminates at the edge proxy  # NOSONAR
     http.server.ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()
