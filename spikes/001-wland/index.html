@@ -135,6 +135,54 @@ function startAudio() {
   pumpAudio();
 }
 
+// ---- file drops: drive the engine drag directly. The built-in dnd bridge
+// ---- covers text/link drops; for OS file drops it stayed silent in our
+// ---- setup, so this handler runs the verified flow itself (upload ->
+// ---- text/uri-list -> dragBegin/Motion/Data/Drop).
+const desktop = document.getElementById('desktop');
+const uriList = (entries) => entries.map((e) => e + '\r\n').join('');
+let fileDrag = null;
+
+document.addEventListener('dragenter', (ev) => {
+  if (fileDrag || !ev.dataTransfer) return;
+  if (![...ev.dataTransfer.types].includes('Files')) return;
+  if (!desktop.contains(ev.target)) return;
+  if (![...ev.dataTransfer.items].some((i) => i.kind === 'file')) return;
+  if (!wl.engine.dragBegin(['text/uri-list'], 1)) return;
+  ev.preventDefault();
+  fileDrag = { files: [] };
+  log('drag with files entered');
+}, true);
+
+document.addEventListener('dragover', (ev) => {
+  if (!fileDrag) return;
+  ev.preventDefault();
+  const t = wl.view.surfaceAt(ev.clientX, ev.clientY);
+  wl.engine.dragMotion(t ? t.conn : 0, t ? t.surface : 0,
+    Math.round(performance.now()), t ? t.x : ev.clientX, t ? t.y : ev.clientY);
+}, true);
+
+document.addEventListener('drop', async (ev) => {
+  if (!fileDrag) return;
+  ev.preventDefault();
+  fileDrag = null;
+  const files = [...(ev.dataTransfer?.files ?? [])];
+  if (!files.length) { wl.engine.dragCancel(); return; }
+  const uris = await dropFiles(files);
+  if (!uris.length) { wl.engine.dragCancel(); return; }
+  wl.engine.dragData({ 'text/uri-list': uriList(uris) });
+  wl.engine.dragDrop(true);
+  log(`dropped ${files.length} file(s) into the app`);
+}, true);
+
+document.addEventListener('dragleave', (ev) => {
+  if (fileDrag && !desktop.contains(ev.target)) {
+    wl.engine.dragCancel();
+    fileDrag = null;
+    log('drag left the window — cancelled');
+  }
+}, true);
+
 // ---- notifications: Signal puts unread counts in its window title
 let lastTitles = new Map();
 function notifyOnTitle() {
@@ -186,6 +234,7 @@ try {
       switch (ev.type) {
         case 'open': status.hidden = true; break;
         case 'error': console.warn('wland:', ev.detail); break;
+        case 'log': if (ev.line.startsWith('dnd:')) log(ev.line); break;
         case 'close':
           // Another tab took the session over: don't reload automatically,
           // that would ping-pong between the tabs.
@@ -198,9 +247,11 @@ try {
       }
     },
   });
+  window.__wl = wl;  // spike debugging
   enforceKiosk();
   startAudio();
   log('kiosk ready — drop files on the window to attach them');
+  log('selection bridge: ' + wl.engine.selectionBridged());
 } catch (e) {
   showStatus(`failed to start: ${e}`);
 }
