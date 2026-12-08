@@ -17,7 +17,7 @@
 # amd64 only (signal-desktop's apt repo ships no arm64 debs), same as prod.
 
 FROM docker.io/library/node:26-trixie-slim AS wland-dist
-ARG WLAND_VERSION=0.1.0-261205-78e4556
+ARG WLAND_VERSION=0.1.0-261208-e72f4c9
 RUN apt-get update \
  && apt-get install -y --no-install-recommends brotli ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
@@ -44,6 +44,7 @@ RUN set -e \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       dbus-x11 \
+      ffmpeg \
       fonts-dejavu-core \
       foot \
       pcmanfm \

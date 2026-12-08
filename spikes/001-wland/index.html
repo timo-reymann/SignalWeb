@@ -39,6 +39,7 @@
 
 <script type="module">
 import { createWland } from './client.mjs';
+import { layoutKeymap } from './keymaps.mjs';
 
 const status = document.getElementById('status');
 let wl;
@@ -85,61 +86,15 @@ async function dropFiles(files) {
   return results.filter(Boolean);
 }
 
-// ---- audio: PCM s16le stereo 48 kHz from the container's PulseAudio monitor
-let audioCtx = null, audioOn = true, bufF32 = new Float32Array(0);
-window.__spike = { audioBytes: 0, level: null };
-let byteCarry = new Uint8Array(0);  // TCP splits chunks arbitrarily; keep
-function pushBytes(bytes) {         // whole 4-byte frames (2ch * s16) only
-  window.__spike.audioBytes += bytes.byteLength;
-  const all = new Uint8Array(byteCarry.length + bytes.byteLength);
-  all.set(byteCarry);
-  all.set(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
-          byteCarry.length);
-  const usable = all.byteLength - (all.byteLength % 4);
-  const s16 = new Int16Array(all.buffer, 0, usable >> 1);
-  byteCarry = all.slice(usable);
-  const f32 = new Float32Array(s16.length);
-  for (let i = 0; i < s16.length; i++) f32[i] = s16[i] / 32768;
-  const merged = new Float32Array(bufF32.length + f32.length);
-  merged.set(bufF32); merged.set(f32, bufF32.length);
-  bufF32 = merged;
-}
-function pumpAudio() {
-  if (!audioOn) return;
-  // pipeTo runs the read loop in the browser: no await in a loop here
-  fetch(AUDIO_BASE + '/audio')
-    .then((res) => {
-      if (!res.ok || !res.body) throw new Error('audio ' + res.status);
-      log('audio stream up');
-      return res.body.pipeTo(new WritableStream({ write: pushBytes }));
-    })
-    .catch((e) => log('audio down: ' + e.message + (e.cause ? ' — cause: ' + (e.cause.message ?? e.cause) : '')))
-    .finally(() => { if (audioOn) setTimeout(pumpAudio, 2000); });
-}
-function startAudio() {
-  audioCtx = new AudioContext({ sampleRate: 48000, latencyHint: 'playback' });
-  const sp = audioCtx.createScriptProcessor(2048, 0, 2);
-  sp.onaudioprocess = (ev) => {
-    const frames = Math.trunc(sp.bufferSize / 2);
-    const need = frames * 2;
-    const chunk = bufF32.length >= need ? bufF32.subarray(0, need)
-                                        : new Float32Array(need);
-    bufF32 = bufF32.length >= need ? bufF32.subarray(need) : new Float32Array(0);
-    if (bufF32.length > 48000 * 2 * 2) bufF32 = bufF32.subarray(-48000); // cap ~0.5s
-    const l = ev.outputBuffer.getChannelData(0);
-    const r = ev.outputBuffer.getChannelData(1);
-    for (let i = 0; i < frames; i++) { l[i] = chunk[i * 2]; r[i] = chunk[i * 2 + 1]; }
-    let sum = 0;
-    for (let i = 0; i < l.length; i++) sum += l[i] * l[i] + r[i] * r[i];
-    window.__spike.level = Math.sqrt(sum / (l.length + r.length));
-  };
-  sp.connect(audioCtx.destination);
-  // browsers suspend an AudioContext until a user gesture: resume on the
-  // first click/keypress anywhere (idempotent)
-  document.addEventListener('pointerdown', () => audioCtx?.resume());
-  document.addEventListener('keydown', () => audioCtx?.resume());
-  pumpAudio();
-}
+// ---- audio: the container serves the PulseAudio monitor as Opus/Ogg
+// ---- (ffmpeg). The browser plays it natively via <audio> — autoplay is
+// ---- gated on the first user interaction.
+const audioEl = document.createElement('audio');
+audioEl.src = AUDIO_BASE + '/audio';
+audioEl.preload = 'none';
+document.body.append(audioEl);
+document.addEventListener('pointerdown', () => audioEl.play().catch((e) => log('audio play: ' + e.message)));
+document.addEventListener('keydown', () => audioEl.play().catch((e) => log('audio play: ' + e.message)));
 
 // ---- file drops: drive the engine drag directly. The built-in dnd bridge
 // ---- covers text/link drops; for OS file drops it stayed silent in our
@@ -232,6 +187,9 @@ function enforceKiosk() {
 try {
   wl = await createWland({
     container: document.getElementById('desktop'),
+    // German keyboard layout: apps receive evdev codes, the engine composes
+    // the de xkb keymap (wland >= 0.1.0-261208) — umlauts, z/y, AltGr
+    keymap: layoutKeymap('de'),
     // no Alt+F9 (minimize) / Alt+F10 / Alt+F11, no Alt+drag of windows
     shortcuts: false,
     // an app's fullscreen also fullscreens the browser tab
@@ -260,7 +218,6 @@ try {
   });
   window.__wl = wl;  // spike debugging
   enforceKiosk();
-  startAudio();
   log('kiosk ready — drop files on the window to attach them');
   log('selection bridge: ' + wl.engine.selectionBridged());
 } catch (e) {

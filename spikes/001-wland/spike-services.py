@@ -80,33 +80,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        # silence suppression: raw PCM is ~190 KB/s even when nothing plays.
-        # Stream only while the last GRACE_MS contained sound above
-        # SILENCE_RMS, plus a small periodic keepalive chunk so proxies don't
-        # reap the idle connection (an empty chunk would end it).
-        proc = subprocess.Popen(PAREC_CMD, stdout=subprocess.PIPE)
-        last_loud = time.monotonic()
-        last_keepalive = 0.0
+        # audio: parec | ffmpeg -> Opus/Ogg, chunked to the client. The
+        # page's <audio> element plays ogg/opus natively — no client-side
+        # PCM machinery, no byte-alignment bugs, and opus encodes silence
+        # at a few kbit/s so idle cost is negligible.
+        if not getattr(Handler, "_audio_warned", False):
+            Handler._audio_warned = True
+        parec_proc = subprocess.Popen(PAREC_CMD, stdout=subprocess.PIPE)
+        ffmpeg_cmd = ["ffmpeg", "-loglevel", "error",
+                      "-f", "s16le", "-ar", str(PAREC_RATE), "-ac", "2",
+                      "-i", "-",
+                      "-c:a", "libopus", "-b:a", "96k",
+                      "-f", "ogg", "pipe:1"]
+        ffmpeg_proc = subprocess.Popen(ffmpeg_cmd, stdin=parec_proc.stdout,
+                                       stdout=subprocess.PIPE)
+        parec_proc.stdout.close()
         try:
             while True:
-                chunk = proc.stdout.read(8192)
+                chunk = ffmpeg_proc.stdout.read(4096)
                 if not chunk:
                     break
-                n = len(chunk) // 2
-                samples = struct.unpack("<%dh" % n, chunk[:n * 2])
-                rms = (sum(x * x for x in samples) / n) ** 0.5
-                now = time.monotonic()
-                if rms > SILENCE_RMS:
-                    last_loud = now
-                elif now - last_loud > GRACE_MS / 1000:
-                    if now - last_keepalive > 5:
-                        keep = b"\x00" * 256
-                        self.wfile.write(f"{len(keep):x}\r\n".encode())
-                        self.wfile.write(keep)
-                        self.wfile.write(b"\r\n")
-                        self.wfile.flush()
-                        last_keepalive = now
-                    continue
                 self.wfile.write(f"{len(chunk):x}\r\n".encode())
                 self.wfile.write(chunk)
                 self.wfile.write(b"\r\n")
@@ -114,7 +107,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:
-            proc.terminate()
+            ffmpeg_proc.terminate()
+            parec_proc.terminate()
 
     def log_message(self, *a):  # default logging is noisy per-request
         pass
