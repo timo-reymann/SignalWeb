@@ -1,5 +1,6 @@
 SignalWeb
 ===
+[![Standard Readme Style](https://img.shields.io/badge/readme%20style-standard-brightgreen.svg?style=flat-square)](https://github.com/RichardLitt/standard-readme)
 [![GitHub Release](https://img.shields.io/github/v/tag/timo-reymann/SignalWeb.svg?label=version)](https://github.com/timo-reymann/SignalWeb/releases)
 [![DockerHub](https://img.shields.io/docker/pulls/timoreymann/signal-web)](https://hub.docker.com/r/timoreymann/signal-web)
 [![Continuous build and release docker image](https://github.com/timo-reymann/SignalWeb/actions/workflows/main.yml/badge.svg)](https://github.com/timo-reymann/SignalWeb/actions/workflows/main.yml)
@@ -12,30 +13,12 @@ SignalWeb
   This complements Signal with a Browser edition, just like Telegram offers webk.telegram.org and WhatsApp offers web.whatsapp.com.
 </p>
 
-## Self-Hosted
 
-Hosted on your own hardware using your authentication of choice.
+## Install
 
-The container comes with no authentication by default, so you can put your own authentication proxy in front.
-
-You also don't need to rely on someone else to store your data safely, as you can host it on any x64 docker host.
-
-## Features
-
-- Web UI for Signal
-- Persistence in `/config`
-
-## Limitations
-
-- No nicrophone support (can't record audio)
-- No attachment upload
-- Clipboard only accessible via VNC Overlay
-
-## Requirements
+### Requirements
 
 - any container platform or supported base system
-
-## Installation
 
 ### with docker-compose
 
@@ -59,17 +42,24 @@ volumes:
 > Make sure to put the application behind an authentication proxy if you are not plan to host it only accessible from a
 > trusted network.
 
-## Contributing
+## Self-Hosted
 
-I love your input! I want to make contributing to this project as easy and transparent as possible, whether it's:
+Hosted on your own hardware using your authentication of choice.
 
-- Reporting a bug
-- Discussing the current state of the configuration
-- Submitting a fix
-- Proposing new features
-- Becoming a maintainer
+The container comes with no authentication by default, so you can put your own authentication proxy in front.
 
-To get started please read the [Contribution Guidelines](./CONTRIBUTING.md).
+You also don't need to rely on someone else to store your data safely, as you can host it on any x64 docker host.
+
+## Features
+
+- Web UI for Signal
+- Persistence in `/config`
+
+## Limitations
+
+- No nicrophone support (can't record audio)
+- No attachment upload
+- Clipboard only accessible via VNC Overlay
 
 ## Development
 
@@ -87,3 +77,19 @@ docker build . -t timoreymann/signal-web:local
 
 - [jlesage for the docker-baseimage-gui](https://github.com/jlesage/docker-baseimage-gui) - used as base for this
   container
+
+## Contributing
+
+I love your input! I want to make contributing to this project as easy and transparent as possible, whether it's:
+
+- Reporting a bug
+- Discussing the current state of the configuration
+- Submitting a fix
+- Proposing new features
+- Becoming a maintainer
+
+To get started please read the [Contribution Guidelines](./CONTRIBUTING.md).
+
+## License
+
+This project is licensed under the terms of the [LICENSE](./LICENSE) file.
