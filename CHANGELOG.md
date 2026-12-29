@@ -1,3 +1,9 @@
+## [2.57.0](https://github.com/timo-reymann/SignalWeb/compare/2.56.0...2.57.0) (2026-12-29)
+
+### Features
+
+* **deps:** update dependency signalapp/signal-desktop to v8.38.0 ([#107](https://github.com/timo-reymann/SignalWeb/issues/107)) ([206530b](https://github.com/timo-reymann/SignalWeb/commit/206530bcb924fbc42c5fa0b83411114caff855d6))
+
 ## [2.56.0](https://github.com/timo-reymann/SignalWeb/compare/2.55.0...2.56.0) (2026-12-22)
 
 ### Features
